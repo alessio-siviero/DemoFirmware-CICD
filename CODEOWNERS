@@ -1,0 +1,13 @@
+# Default owner for anything not matched below
+*                     @__GH_OWNER__
+
+# Firmware sources and Yocto layer
+/src/                 @__GH_OWNER__
+/meta-demofirmware/   @__GH_OWNER__
+
+# CI/CD pipelines and repository automation (supply-chain sensitive)
+/.github/             @__GH_OWNER__
+
+# Documentation, including CRA compliance evidence
+/docs/                @__GH_OWNER__
+/SECURITY.md          @__GH_OWNER__
