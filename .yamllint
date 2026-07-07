@@ -1,0 +1,15 @@
+# yamllint configuration used by the lint workflow (job: yamllint)
+extends: default
+
+rules:
+  document-start: disable
+  line-length:
+    max: 160
+  truthy:
+    # "on:" in GitHub workflow files is a mapping key, not a boolean
+    check-keys: false
+  indentation:
+    spaces: 2
+    indent-sequences: whatever
+  comments:
+    min-spaces-from-content: 1

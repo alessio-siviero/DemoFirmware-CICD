@@ -1,0 +1,23 @@
+# Build outputs
+src/demofirmware
+*.o
+*.elf
+*.bin
+*.wic*
+
+# Release staging
+dist/
+out/
+
+# Yocto (never commit build trees)
+build/
+sstate-cache/
+downloads/
+tmp/
+
+# Editor / OS noise
+.vscode/
+.idea/
+*.swp
+Thumbs.db
+.DS_Store
