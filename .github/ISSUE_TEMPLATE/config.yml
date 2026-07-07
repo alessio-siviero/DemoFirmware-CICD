@@ -1,0 +1,7 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability (private)
+    url: https://github.com/__GH_OWNER__/DemoFirmware-CICD/security/advisories/new
+    about: >-
+      Use GitHub Private Vulnerability Reporting for undisclosed
+      vulnerabilities. Never post them as public issues.

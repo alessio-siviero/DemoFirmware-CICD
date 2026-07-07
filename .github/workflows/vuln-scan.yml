@@ -1,0 +1,127 @@
+# Proactive vulnerability monitoring (CRA Annex I, Part II, points 1-3):
+# scans the SBOM of the latest published release against the CVE databases
+# with Grype, weekly and on demand. New findings with severity >= HIGH open
+# a dedicated issue labelled "security" (one per CVE, deduplicated against
+# open issues). Triage process: docs/VULN-HANDLING.md.
+name: vuln-scan
+
+on:
+  schedule:
+    - cron: "0 6 * * 1" # every Monday 06:00 UTC
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    name: scan-latest-sbom
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read # download release assets
+      issues: write # open security issues for new findings
+    steps:
+      - name: Download SBOM from the latest published release
+        id: sbom
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          echo "found=false" >> "$GITHUB_OUTPUT"
+          if ! gh release view --repo "$GITHUB_REPOSITORY" --json assets,tagName > release.json 2>/dev/null; then
+            echo "::notice::No published release yet - nothing to scan."
+            exit 0
+          fi
+          tag=$(jq -r '.tagName' release.json)
+          asset=$(jq -r '[.assets[].name | select(test("\\.spdx\\.json$|\\.cdx\\.json$"))][0] // empty' release.json)
+          if [ -z "$asset" ]; then
+            echo "::warning::Latest release $tag has no SBOM asset (CRA requires one per release)."
+            exit 0
+          fi
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$asset" --output sbom.json
+          {
+            echo "found=true"
+            echo "tag=$tag"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Scan SBOM with Grype
+        if: steps.sbom.outputs.found == 'true'
+        id: scan
+        uses: anchore/scan-action@1638637db639e0ade3258b51db49a9a137574c3e # v6
+        with:
+          sbom: sbom.json
+          output-format: json
+          fail-build: false
+
+      - name: Open issues for new HIGH/CRITICAL findings
+        if: steps.sbom.outputs.found == 'true'
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
+        env:
+          SCAN_TAG: ${{ steps.sbom.outputs.tag }}
+          RESULTS_PATH: ${{ steps.scan.outputs.json }}
+        with:
+          script: |
+            const fs = require('fs');
+            const { owner, repo } = context.repo;
+            const tag = process.env.SCAN_TAG;
+
+            const results = JSON.parse(fs.readFileSync(process.env.RESULTS_PATH, 'utf8'));
+            const severe = (results.matches || []).filter((m) =>
+              ['High', 'Critical'].includes(m.vulnerability.severity));
+
+            // Deduplicate by vulnerability ID, keep one affected artifact each
+            const byId = new Map();
+            for (const m of severe) {
+              if (!byId.has(m.vulnerability.id)) byId.set(m.vulnerability.id, m);
+            }
+            core.info(`Findings with severity >= HIGH: ${byId.size}`);
+            if (byId.size === 0) return;
+
+            // Existing open security issues, to avoid duplicates
+            const existing = await github.paginate(github.rest.issues.listForRepo, {
+              owner, repo, state: 'open', labels: 'security', per_page: 100,
+            });
+            const known = new Set();
+            for (const issue of existing) {
+              for (const [id] of byId) {
+                if (issue.title.includes(id)) known.add(id);
+              }
+            }
+
+            for (const [id, m] of byId) {
+              if (known.has(id)) {
+                core.info(`Issue for ${id} already open, skipping.`);
+                continue;
+              }
+              const v = m.vulnerability;
+              const cvss = (v.cvss && v.cvss.length > 0)
+                ? `${v.cvss[v.cvss.length - 1].metrics.baseScore} (\`${v.cvss[v.cvss.length - 1].vector}\`)`
+                : 'n/a';
+              const fixVersions = (v.fix && v.fix.versions && v.fix.versions.length > 0)
+                ? v.fix.versions.join(', ')
+                : 'not yet available';
+              const body = [
+                `Automated finding from the weekly SBOM scan (\`vuln-scan\` workflow) of release \`${tag}\`.`,
+                '',
+                '| Field | Value |',
+                '| --- | --- |',
+                `| Component | \`${m.artifact.name}\` ${m.artifact.version} |`,
+                `| Vulnerability | [${id}](${v.dataSource || 'https://nvd.nist.gov/vuln/detail/' + id}) |`,
+                `| Severity | **${v.severity}** |`,
+                `| CVSS | ${cvss} |`,
+                `| Fixed version | ${fixVersions} |`,
+                `| Scanned release | \`${tag}\` |`,
+                '',
+                'Next steps (see `docs/VULN-HANDLING.md`): triage within 2 business days,',
+                'assess exploitation status (CRA Art. 14 reporting deadlines), plan the fix',
+                'according to the severity SLA.',
+              ].join('\n');
+
+              await github.rest.issues.create({
+                owner, repo,
+                title: `security: ${id} in ${m.artifact.name} (${v.severity})`,
+                labels: ['security', v.severity === 'Critical' ? 'priority/critical' : 'priority/high'],
+                body,
+              });
+              core.notice(`Opened issue for ${id}`);
+            }

@@ -1,0 +1,134 @@
+# Release pipeline (CRA Annex I, Part II, points 1 and 7: SBOM + secure
+# distribution of updates). Triggered by pushing a signed tag vX.Y.Z:
+#   1. validate the tag against the version naming convention
+#   2. full Yocto build on the self-hosted runner (reuses build.yml)
+#   3. checksums, provenance attestation, artifact signing (cosign keyless by
+#      default, GPG if SIGNING_METHOD=gpg), draft GitHub release from template
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+jobs:
+  validate-tag:
+    name: validate-tag
+    runs-on: ubuntu-latest
+    steps:
+      - name: Enforce version naming convention (docs/VERSIONING.md)
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -eu
+          if printf '%s\n' "$TAG" | grep -qE '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(\+[0-9A-Za-z]+(\.[0-9A-Za-z]+)*)?$'; then
+            echo "Tag $TAG is a valid firmware version."
+          else
+            echo "::error::Tag '$TAG' does not match vMAJOR.MINOR.PATCH[+<hw-rev>.<build>] (see docs/VERSIONING.md)."
+            exit 1
+          fi
+
+  build:
+    name: release-build
+    needs: validate-tag
+    permissions:
+      contents: read
+    uses: ./.github/workflows/build.yml
+    with:
+      release-build: true
+
+  release:
+    name: publish-draft-release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # create the draft release and upload assets
+      id-token: write # Sigstore OIDC identity (cosign keyless + provenance)
+      attestations: write # actions/attest-build-provenance
+    env:
+      TAG: ${{ github.ref_name }}
+      SIGNING_METHOD: ${{ vars.SIGNING_METHOD || 'cosign' }}
+    steps:
+      - name: Checkout (release notes template)
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+
+      - name: Download build artifacts
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: firmware
+          path: dist
+
+      - name: Generate SHA256SUMS
+        run: |
+          set -eu
+          (
+            cd dist
+            find . -maxdepth 1 -type f ! -name SHA256SUMS -exec sha256sum {} + \
+              | sed 's|\./||' | sort -k2 > SHA256SUMS
+          )
+          cat dist/SHA256SUMS
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
+        with:
+          subject-path: dist/*
+
+      - name: Install cosign
+        if: env.SIGNING_METHOD == 'cosign'
+        uses: sigstore/cosign-installer@398d4b0eeef1380460a10c8013a76f728fb906ac # v3
+
+      - name: Sign artifacts (cosign keyless)
+        if: env.SIGNING_METHOD == 'cosign'
+        run: |
+          set -eu
+          for f in dist/*; do
+            case "$f" in
+              *.sig | *.pem) continue ;;
+            esac
+            cosign sign-blob --yes \
+              --output-signature "$f.sig" \
+              --output-certificate "$f.pem" \
+              "$f"
+          done
+
+      - name: Sign artifacts (GPG)
+        if: env.SIGNING_METHOD == 'gpg'
+        env:
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+        run: |
+          set -eu
+          printf '%s' "$GPG_PRIVATE_KEY" | gpg --batch --import
+          for f in dist/*; do
+            case "$f" in
+              *.asc) continue ;;
+            esac
+            gpg --batch --yes --pinentry-mode loopback \
+              --passphrase "$GPG_PASSPHRASE" \
+              --armor --detach-sign "$f"
+          done
+
+      - name: Prepare release notes from template
+        run: |
+          set -eu
+          date_utc=$(date -u +%Y-%m-%d)
+          sed -e "s/{{VERSION}}/$TAG/g" -e "s/{{DATE}}/$date_utc/g" \
+            .github/RELEASE_TEMPLATE.md > notes.md
+          # Inline the checksums where the template expects them
+          sed -i -e "/{{CHECKSUMS}}/r dist/SHA256SUMS" -e "/{{CHECKSUMS}}/d" notes.md
+
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          gh release create "$TAG" dist/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --draft \
+            --verify-tag \
+            --title "DemoFirmware $TAG" \
+            --notes-file notes.md
+          echo "Draft release created. Complete the mandatory sections of the notes before publishing."

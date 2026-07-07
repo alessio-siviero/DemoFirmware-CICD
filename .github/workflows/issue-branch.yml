@@ -1,0 +1,69 @@
+# Creates feature/<issue-number>-<slug> from develop when an issue is
+# assigned, or when someone comments "/branch" on it, and reports the branch
+# name back on the issue.
+name: issue-branch
+
+on:
+  issues:
+    types:
+      - assigned
+  issue_comment:
+    types:
+      - created
+
+permissions:
+  contents: write # create the feature branch ref
+  issues: write # comment on the issue
+
+jobs:
+  create-branch:
+    name: create-feature-branch
+    if: >-
+      github.event_name == 'issues' ||
+      (github.event.issue.pull_request == null &&
+       startsWith(github.event.comment.body, '/branch'))
+    runs-on: ubuntu-latest
+    steps:
+      - name: Create feature branch from develop
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
+        with:
+          script: |
+            const issue = context.payload.issue;
+            const { owner, repo } = context.repo;
+
+            const slug = issue.title
+              .toLowerCase()
+              .replace(/[^a-z0-9]+/g, '-')
+              .replace(/^-+|-+$/g, '')
+              .slice(0, 40)
+              .replace(/-+$/g, '');
+            const branch = `feature/${issue.number}-${slug || 'issue'}`;
+
+            const comment = (body) => github.rest.issues.createComment({
+              owner, repo, issue_number: issue.number, body,
+            });
+
+            const base = await github.rest.git.getRef({
+              owner, repo, ref: 'heads/develop',
+            });
+
+            try {
+              await github.rest.git.createRef({
+                owner, repo,
+                ref: `refs/heads/${branch}`,
+                sha: base.data.object.sha,
+              });
+            } catch (error) {
+              if (error.status === 422) {
+                await comment(`Branch \`${branch}\` already exists.`);
+                return;
+              }
+              throw error;
+            }
+
+            await comment(
+              `Created branch [\`${branch}\`](https://github.com/${owner}/${repo}/tree/${branch}) from \`develop\`.\n\n` +
+              '```bash\n' +
+              `git fetch origin && git switch ${branch}\n` +
+              '```',
+            );

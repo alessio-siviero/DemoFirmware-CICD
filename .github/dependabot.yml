@@ -1,0 +1,26 @@
+# Dependabot: version updates + security updates.
+# Security *alerts* and grouped security updates are enabled at repository
+# level by scripts/setup-remote.sh (Dependabot alerts + automated security
+# fixes). This file configures scheduled version updates.
+version: 2
+updates:
+  # Keep GitHub Actions pinned-to-SHA up to date (Dependabot updates the SHA
+  # and the version comment together).
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    labels:
+      - type/ci
+    commit-message:
+      prefix: ci
+
+# No git submodules or language package manifests are present today.
+# When submodules (e.g. vendored libraries) are added, register them under
+# "updates:" above:
+#
+#   - package-ecosystem: gitsubmodule
+#     directory: /
+#     schedule:
+#       interval: weekly

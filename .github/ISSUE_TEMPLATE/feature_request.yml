@@ -1,0 +1,50 @@
+name: Feature request
+description: Propose a new feature or enhancement for the firmware
+title: "feat: "
+labels:
+  - type/feature
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Once this issue is assigned (or on the `/branch` comment), a
+        `feature/<issue-number>-<slug>` branch is created automatically from
+        `develop`.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem statement
+      description: What problem does this feature solve? Who needs it?
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed solution
+      description: Describe the desired behaviour. Alternatives considered are welcome.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      placeholder: |
+        - [ ] ...
+        - [ ] ...
+    validations:
+      required: true
+  - type: dropdown
+    id: security-impact
+    attributes:
+      label: Security impact
+      description: Does this feature touch security-relevant surfaces (input parsing, crypto, OTA, network, privileges)?
+      options:
+        - "No"
+        - "Yes - requires security review"
+    validations:
+      required: true
+  - type: input
+    id: target-hw
+    attributes:
+      label: Target hardware revision(s)
+      placeholder: e.g. hw3

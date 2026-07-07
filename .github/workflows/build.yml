@@ -1,0 +1,100 @@
+# Yocto/BitBake build on the external self-hosted runner (label parametrised
+# via the YOCTO_RUNNER_LABEL repository variable; see docs/SETUP-MANUALE.md
+# for runner provisioning: POKY_DIR and BUILDDIR_BASE machine env vars,
+# INHERIT += "create-spdx" in local.conf).
+#
+# Triggers:
+#   - pull_request to main/release/*  -> verification build (bitbake --dry-run)
+#   - workflow_call from release.yml  -> full release build with artifacts
+#     (tag pushes run the release build through release.yml, which calls this
+#     workflow; build.yml has no own tag trigger to avoid double builds)
+name: build
+
+on:
+  pull_request:
+    branches:
+      - main
+      - "release/**"
+  workflow_call:
+    inputs:
+      release-build:
+        description: Perform a full release build with firmware, license manifest and SBOM artifacts
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: build
+    runs-on:
+      - self-hosted
+      - ${{ vars.YOCTO_RUNNER_LABEL || 'yocto-builder' }}
+    env:
+      YOCTO_IMAGE: ${{ vars.YOCTO_IMAGE || 'demofirmware-image' }}
+      RELEASE_BUILD: ${{ (inputs.release-build == true || startsWith(github.ref, 'refs/tags/v')) && 'true' || 'false' }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+
+      - name: BitBake build
+        shell: bash
+        run: |
+          set -eu
+          : "${POKY_DIR:?POKY_DIR must be set on the runner (see docs/SETUP-MANUALE.md)}"
+          : "${BUILDDIR_BASE:?BUILDDIR_BASE must be set on the runner (see docs/SETUP-MANUALE.md)}"
+
+          # shellcheck disable=SC1091
+          source "$POKY_DIR/oe-init-build-env" "$BUILDDIR_BASE"
+          bitbake-layers add-layer "$GITHUB_WORKSPACE/meta-demofirmware" 2>/dev/null || true
+
+          if [ "$RELEASE_BUILD" = "true" ]; then
+            echo "Full release build of $YOCTO_IMAGE"
+            bitbake "$YOCTO_IMAGE"
+          else
+            echo "Verification build (parse/plan only) of $YOCTO_IMAGE"
+            bitbake --dry-run "$YOCTO_IMAGE"
+          fi
+
+      - name: Collect release artifacts (firmware, license manifest, SBOM)
+        if: env.RELEASE_BUILD == 'true'
+        shell: bash
+        run: |
+          set -eu
+          deploy="$BUILDDIR_BASE/tmp/deploy"
+          mkdir -p "$GITHUB_WORKSPACE/out"
+
+          # Firmware image(s)
+          find "$deploy/images" -maxdepth 2 -type f \
+            \( -name "${YOCTO_IMAGE}*.wic*" -o -name "${YOCTO_IMAGE}*.rootfs.*" \) \
+            -exec cp -L {} "$GITHUB_WORKSPACE/out/" \;
+
+          # License manifest
+          manifest=$(find "$deploy/licenses" -maxdepth 2 -name license.manifest | head -n1)
+          if [ -n "$manifest" ]; then
+            cp "$manifest" "$GITHUB_WORKSPACE/out/license.manifest"
+          else
+            echo "::warning::license.manifest not found"
+          fi
+
+          # SBOM (SPDX) - REQUIRED by the CRA (Annex I, Part II, point 1):
+          # the release build fails if the SBOM is missing.
+          sbom=$(find "$deploy" -type f -name "${YOCTO_IMAGE}*.spdx.json" | head -n1)
+          if [ -z "$sbom" ]; then
+            echo "::error::SPDX SBOM not found. Ensure INHERIT += \"create-spdx\" is set in local.conf."
+            exit 1
+          fi
+          cp "$sbom" "$GITHUB_WORKSPACE/out/"
+
+          ls -l "$GITHUB_WORKSPACE/out"
+
+      - name: Upload artifacts
+        if: env.RELEASE_BUILD == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: firmware
+          path: out/
+          if-no-files-found: error
+          retention-days: 14

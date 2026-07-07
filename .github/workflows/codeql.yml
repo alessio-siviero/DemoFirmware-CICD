@@ -1,0 +1,45 @@
+# Static analysis of the C/C++ sources (CRA Annex I, Part II, point 3:
+# effective and regular tests and reviews). Advanced setup: do NOT enable
+# CodeQL "default setup" in the repository settings, it would conflict.
+name: codeql
+
+on:
+  push:
+    branches:
+      - main
+      - develop
+  pull_request:
+    branches:
+      - main
+      - develop
+  schedule:
+    - cron: "30 6 * * 1" # every Monday 06:30 UTC
+
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    name: codeql-cpp
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write # upload SARIF results
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@411c4c9a36b3fca4d674f06b6396b2c6d23522c6 # v3
+        with:
+          languages: c-cpp
+          build-mode: manual
+          queries: security-and-quality
+
+      - name: Build demo sources
+        run: make -C src
+
+      - name: Perform CodeQL analysis
+        uses: github/codeql-action/analyze@411c4c9a36b3fca4d674f06b6396b2c6d23522c6 # v3
+        with:
+          category: "/language:c-cpp"

@@ -1,0 +1,31 @@
+# Belt-and-braces enforcement of the branch naming convention for cases the
+# branch rulesets cannot cover (e.g. branches created before the rulesets, or
+# pushed by bypass actors). Required status check on PRs.
+name: branch-name-check
+
+on:
+  pull_request:
+    branches:
+      - main
+      - develop
+      - "release/**"
+
+permissions: {}
+
+jobs:
+  branch-name:
+    name: branch-name
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate head branch naming convention
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+        run: |
+          set -eu
+          pattern='^(main|develop|feature/[0-9]+-[a-z0-9][a-z0-9-]*|release/v[0-9]+\.[0-9]+|hotfix/v[0-9]+\.[0-9]+\.[0-9]+|dependabot/.+)$'
+          if printf '%s\n' "$HEAD_REF" | grep -qE "$pattern"; then
+            echo "Branch name '$HEAD_REF' is compliant."
+          else
+            echo "::error::Branch name '$HEAD_REF' violates the naming convention: feature/<issue-id>-<slug>, release/vX.Y, hotfix/vX.Y.Z (see README.md)."
+            exit 1
+          fi
