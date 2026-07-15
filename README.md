@@ -1,9 +1,9 @@
 # DemoFirmware-CICD
 
-[![lint](https://github.com/__GH_OWNER__/DemoFirmware-CICD/actions/workflows/lint.yml/badge.svg)](https://github.com/__GH_OWNER__/DemoFirmware-CICD/actions/workflows/lint.yml)
-[![build](https://github.com/__GH_OWNER__/DemoFirmware-CICD/actions/workflows/build.yml/badge.svg)](https://github.com/__GH_OWNER__/DemoFirmware-CICD/actions/workflows/build.yml)
-[![codeql](https://github.com/__GH_OWNER__/DemoFirmware-CICD/actions/workflows/codeql.yml/badge.svg)](https://github.com/__GH_OWNER__/DemoFirmware-CICD/actions/workflows/codeql.yml)
-[![vuln-scan](https://github.com/__GH_OWNER__/DemoFirmware-CICD/actions/workflows/vuln-scan.yml/badge.svg)](https://github.com/__GH_OWNER__/DemoFirmware-CICD/actions/workflows/vuln-scan.yml)
+[![lint](https://github.com/alessio-siviero/DemoFirmware-CICD/actions/workflows/lint.yml/badge.svg)](https://github.com/alessio-siviero/DemoFirmware-CICD/actions/workflows/lint.yml)
+[![build](https://github.com/alessio-siviero/DemoFirmware-CICD/actions/workflows/build.yml/badge.svg)](https://github.com/alessio-siviero/DemoFirmware-CICD/actions/workflows/build.yml)
+[![codeql](https://github.com/alessio-siviero/DemoFirmware-CICD/actions/workflows/codeql.yml/badge.svg)](https://github.com/alessio-siviero/DemoFirmware-CICD/actions/workflows/codeql.yml)
+[![vuln-scan](https://github.com/alessio-siviero/DemoFirmware-CICD/actions/workflows/vuln-scan.yml/badge.svg)](https://github.com/alessio-siviero/DemoFirmware-CICD/actions/workflows/vuln-scan.yml)
 
 Repository di riferimento per la gestione del ciclo di vita del sorgente di un
 firmware per board Linux embedded, con build esterna basata su **Yocto/BitBake**.
@@ -94,7 +94,7 @@ Template note di release: [.github/RELEASE_TEMPLATE.md](.github/RELEASE_TEMPLATE
 ## Quickstart
 
 ```bash
-git clone https://github.com/__GH_OWNER__/DemoFirmware-CICD.git
+git clone https://github.com/alessio-siviero/DemoFirmware-CICD.git
 cd DemoFirmware-CICD
 
 # build locale dell'app demo (per lint/CodeQL)

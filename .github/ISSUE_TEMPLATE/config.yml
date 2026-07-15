@@ -1,7 +1,7 @@
 blank_issues_enabled: false
 contact_links:
   - name: Report a security vulnerability (private channel)
-    url: https://github.com/__GH_OWNER__/DemoFirmware-CICD/blob/main/SECURITY.md
+    url: https://github.com/alessio-siviero/DemoFirmware-CICD/blob/main/SECURITY.md
     about: >-
       Undisclosed vulnerabilities must NOT be filed as issues. Follow the
       CVD policy in SECURITY.md (PSIRT email; GitHub Private Vulnerability

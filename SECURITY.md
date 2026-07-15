@@ -29,7 +29,7 @@ Additional channel, available only while this repository is public (GitHub
 does not offer it on private repositories):
 
 - **GitHub Private Vulnerability Reporting**:
-  <https://github.com/__GH_OWNER__/DemoFirmware-CICD/security/advisories/new>
+  <https://github.com/alessio-siviero/DemoFirmware-CICD/security/advisories/new>
 
 Please include: affected version(s), component, reproduction steps or proof of
 concept, impact assessment, and any suggested remediation.

@@ -1,10 +1,10 @@
 SUMMARY = "DemoFirmware demo application"
 DESCRIPTION = "Minimal demo application built from the DemoFirmware-CICD repository sources."
-HOMEPAGE = "https://github.com/__GH_OWNER__/DemoFirmware-CICD"
+HOMEPAGE = "https://github.com/alessio-siviero/DemoFirmware-CICD"
 LICENSE = "MIT"
 LIC_FILES_CHKSUM = "file://${COMMON_LICENSE_DIR}/MIT;md5=0835ade698e0bcf8506ecda2f7b4f302"
 
-SRC_URI = "git://github.com/__GH_OWNER__/DemoFirmware-CICD.git;protocol=https;branch=main"
+SRC_URI = "git://github.com/alessio-siviero/DemoFirmware-CICD.git;protocol=https;branch=main"
 # Pin to a release tag in production builds; AUTOREV only for development.
 SRCREV = "${AUTOREV}"
 
