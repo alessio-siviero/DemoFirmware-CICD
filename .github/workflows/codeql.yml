@@ -1,6 +1,12 @@
 # Static analysis of the C/C++ sources (CRA Annex I, Part II, point 3:
 # effective and regular tests and reviews). Advanced setup: do NOT enable
 # CodeQL "default setup" in the repository settings, it would conflict.
+#
+# Gated by the CODEQL_ENABLED repository variable: on a PRIVATE repository,
+# code scanning requires the GitHub Code Security add-on (org on Team or
+# Enterprise plan) and the SARIF upload would fail without it. The setup
+# script sets the variable according to visibility; flip it to "true" once
+# the add-on is active (docs/SETUP-MANUALE.md §4).
 name: codeql
 
 on:
@@ -21,6 +27,7 @@ permissions:
 jobs:
   analyze:
     name: codeql-cpp
+    if: vars.CODEQL_ENABLED != 'false'
     runs-on: ubuntu-latest
     permissions:
       contents: read

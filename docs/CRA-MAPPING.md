@@ -20,12 +20,12 @@ repo (risk assessment, hardening del device, meccanismo OTA on-device, ecc.).
 
 | Requisito | Copertura in questa repo | Evidenza |
 |---|---|---|
-| Punto 1 — identificare e documentare vulnerabilità e componenti, **SBOM** in formato machine-readable | SBOM SPDX generata da Yocto (`create-spdx`) a ogni build di release e allegata alla release; manifest licenze | `.github/workflows/build.yml`, `.github/workflows/release.yml`, recipe immagine |
+| Punto 1 — identificare e documentare vulnerabilità e componenti, **SBOM** in formato machine-readable | SBOM SPDX generata da Yocto (`create-spdx`) a ogni build di release e allegata alla release; manifest licenze; ogni alert (Dependabot/CodeQL/advisory) documentato automaticamente come issue `security` | `.github/workflows/build.yml`, `.github/workflows/release.yml`, `.github/workflows/security-issues.yml`, recipe immagine |
 | Punto 2 — remediation **senza ritardo**, security update gratuiti | SLA di remediation per severity, hotfix flow, release PATCH firmate distribuite via GitHub Releases | `docs/VULN-HANDLING.md` §SLA, `.github/workflows/release.yml` |
 | Punto 3 — test e review regolari | CodeQL schedulato, vuln-scan settimanale della SBOM, lint su ogni PR, review obbligatoria | `.github/workflows/codeql.yml`, `vuln-scan.yml`, `lint.yml`, rulesets |
-| Punto 4 — disclosure pubblica delle vulnerabilità corrette | GitHub Security Advisories + sezione "Security fixes" obbligatoria nelle release note | `docs/VULN-HANDLING.md` §5, `.github/RELEASE_TEMPLATE.md` |
-| Punto 5 — **policy di Coordinated Vulnerability Disclosure** | CVD policy pubblica con canale privato, tempi di risposta, safe harbor | `SECURITY.md`, Private Vulnerability Reporting abilitato |
-| Punto 6 — facilitare le segnalazioni, indirizzo di contatto | PVR + contatto PSIRT pubblicato; template issue dedicato per vulnerabilità già pubbliche | `SECURITY.md`, `.github/ISSUE_TEMPLATE/security_vulnerability.yml` |
+| Punto 4 — disclosure pubblica delle vulnerabilità corrette | Sezione "Security fixes" obbligatoria nelle release note + advisory sul canale di prodotto (i GHSA GitHub richiedono repo pubblica) | `docs/VULN-HANDLING.md` §5, `.github/RELEASE_TEMPLATE.md` |
+| Punto 5 — **policy di Coordinated Vulnerability Disclosure** | CVD policy con canale privato (PSIRT email; PVR in aggiunta quando la repo è pubblica), tempi di risposta, safe harbor | `SECURITY.md` |
+| Punto 6 — facilitare le segnalazioni, indirizzo di contatto | Contatto PSIRT pubblicato; template issue dedicato per vulnerabilità già pubbliche; intake automatizzato in issue `security` | `SECURITY.md`, `.github/ISSUE_TEMPLATE/security_vulnerability.yml`, `.github/workflows/security-issues.yml` |
 | Punto 7 — **distribuzione sicura degli update** | Artefatti con SHA256SUMS, firma cosign keyless/GPG, attestazione `attest-build-provenance`, tag firmati e `--verify-tag` | `.github/workflows/release.yml` |
 | Punto 8 — patch diffuse senza ritardo, gratuite, con advisory | Processo di security release + advisory; release note con upgrade notes | `docs/VULN-HANDLING.md`, `.github/RELEASE_TEMPLATE.md` |
 

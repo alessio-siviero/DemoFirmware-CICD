@@ -12,9 +12,10 @@ gh auth login          # flusso OAuth interattivo: non automatizzabile
 ./scripts/setup-remote.sh
 ```
 
-Lo script è idempotente: crea/aggiorna repo, branch `develop`, label,
-repository variables, rulesets, Dependabot alerts/security updates e Private
-Vulnerability Reporting.
+Lo script è idempotente: crea/aggiorna la repo (**privata**), branch
+`develop`, label, repository variables, rulesets e Dependabot alerts/security
+updates. Le feature legate a visibilità/piano (PVR, secret scanning, CodeQL,
+attestations) sono gestite con toggle e messaggi espliciti — vedi §4.
 
 ## 1. Runner self-hosted `yocto-builder`
 
@@ -63,26 +64,58 @@ nel proprio profilo GitHub come **signing key**, altrimenti il ruleset
 Popolare `GPG_PRIVATE_KEY` e `GPG_PASSPHRASE` come da
 [SECRETS.md](SECRETS.md). Con il default `cosign` (keyless) non serve nulla.
 
-## 4. Verifiche post-script nella UI
+## 4. Piano GitHub e feature disponibili su repo PRIVATA
 
-**Perché manuale:** alcune feature dipendono dal piano/visibilità della repo e
-le API restituiscono errore silenzioso o 403 su piani non compatibili.
+**Perché manuale:** l'upgrade di piano e l'acquisto di add-on si fanno solo
+dalla UI/billing; alcune feature non esistono proprio su repo private.
 
-- Settings → Code security:
-  - **Private vulnerability reporting** = Enabled (lo script lo abilita via
-    API; verificare — disponibile solo su repo pubbliche);
-  - **Secret scanning** + **Push protection** = Enabled (l'API
-    `security_and_analysis` può richiedere GitHub Advanced Security su repo
-    private; su repo pubbliche abilitare qui se lo script ha segnalato warning);
-  - **Code scanning**: NON abilitare il "default setup" — questa repo usa la
-    configurazione avanzata (`codeql.yml`); il default setup entrerebbe in
-    conflitto.
-- Settings → Rules → Rulesets: verificare che i 4 ruleset risultino `Active`.
-  Nota: su repo **private** i ruleset richiedono piano Pro/Team/Enterprise;
-  su repo pubbliche sono sempre disponibili (motivo per cui la repo è creata
-  pubblica).
+La repo è creata **privata** (requisito aziendale). Matrice di ciò che serve:
+
+| Feature | Disponibile su privata? | Requisito |
+|---|---|---|
+| Rulesets (protezione branch, firme, status check) | ✅ | **GitHub Pro** (account personale) o **Team** (org). Con Free i ruleset non sono applicabili: lo script fallisce con messaggio esplicito |
+| CODEOWNERS enforcement | ✅ | Pro / Team |
+| Dependabot alerts + security updates | ✅ | incluso in tutti i piani |
+| Issue forms, label, Projects, Milestones | ✅ | inclusi in tutti i piani |
+| Actions su runner GitHub-hosted | ✅ | consumano il monte minuti (Free 2000/mese, Pro 3000; il runner self-hosted `yocto-builder` è illimitato) |
+| Code scanning / CodeQL | ⚠️ | add-on **GitHub Code Security**, acquistabile solo da **organizzazioni** su piano Team/Enterprise. NON disponibile per account personali, a nessun prezzo. Gate: variable `CODEQL_ENABLED` |
+| Secret scanning + push protection | ⚠️ | add-on **GitHub Secret Protection**, stesso vincolo (solo org Team/Enterprise) |
+| Artifact attestations (`attest-build-provenance`) | ⚠️ | **GitHub Enterprise Cloud**. Gate: variable `ATTESTATIONS_ENABLED`; l'integrità resta coperta da SHA256SUMS + firma cosign/GPG |
+| **Private Vulnerability Reporting** | ❌ | esiste **solo su repo pubbliche**, a qualunque piano. Canale CVD sostitutivo: PSIRT email (SECURITY.md) |
+| Repository security advisories (GHSA pubblici) | ❌ | solo repo pubbliche. Gli advisory di prodotto vanno pubblicati su altro canale (sito, portale clienti) |
+
+Verifiche nella UI dopo lo script:
+
+- Settings → Rules → Rulesets: i 4 ruleset devono risultare `Active`.
+- Settings → Code security: **Code scanning "default setup" NON va abilitato**
+  (questa repo usa la configurazione avanzata `codeql.yml`, quando l'add-on
+  sarà attivo); se si acquista Secret Protection, abilitare secret scanning +
+  push protection qui qualora lo script avesse segnalato WARN.
 - Settings → General → Pull Requests: lo script imposta squash/merge e
   "Automatically delete head branches"; verificare che rifletta la policy.
+- Nota privacy sulla firma release: il default `cosign` keyless scrive nel log
+  di trasparenza pubblico (Rekor) nome repo e digest artefatti. Se non è
+  accettabile per una repo privata, impostare `SIGNING_METHOD=gpg` e popolare
+  i secret GPG (SECRETS.md).
+
+## 4-bis. Token per il workflow `security-issues`
+
+**Perché manuale:** i PAT si creano solo dalla UI e non devono transitare da
+script versionati.
+
+Il workflow `security-issues.yml` (apertura automatica di issue `security` da
+alert Dependabot/CodeQL/advisory) legge gli alert Dependabot e le advisory con
+un fine-grained PAT, perché il `GITHUB_TOKEN` dei workflow non ha quelle
+permission:
+
+1. Settings profilo → Developer settings → Fine-grained tokens → Generate new
+   token; Repository access: **solo questa repo**; permissions: *Dependabot
+   alerts: Read*, *Security advisories: Read* (Metadata: Read è implicito).
+2. `gh secret set SECURITY_TRIAGE_TOKEN` (o UI → Actions secrets).
+3. Annotare la scadenza e ruotarlo (max 1 anno).
+
+Senza il token il workflow continua a funzionare per gli alert CodeQL e salta
+le altre sorgenti con un warning nel log.
 
 ## 5. DCO enforcement (opzionale)
 

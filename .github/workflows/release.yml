@@ -71,7 +71,12 @@ jobs:
           )
           cat dist/SHA256SUMS
 
+      # Gated: artifact attestations on PRIVATE repositories require GitHub
+      # Enterprise Cloud. The setup script sets ATTESTATIONS_ENABLED by
+      # visibility; artifact integrity remains covered by SHA256SUMS +
+      # cosign/GPG signatures below (docs/SETUP-MANUALE.md §4).
       - name: Attest build provenance
+        if: vars.ATTESTATIONS_ENABLED != 'false'
         uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
         with:
           subject-path: dist/*

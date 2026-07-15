@@ -22,13 +22,14 @@ Security updates are provided for the release lines listed below, until the
 
 Preferred channel:
 
-- **GitHub Private Vulnerability Reporting**:
-  <https://github.com/__GH_OWNER__/DemoFirmware-CICD/security/advisories/new>
-
-Alternative channel (e.g. if you do not have a GitHub account):
-
 - **Corporate PSIRT**: <psirt@mooves.it> — please encrypt sensitive reports if
   possible and include "DemoFirmware" in the subject line.
+
+Additional channel, available only while this repository is public (GitHub
+does not offer it on private repositories):
+
+- **GitHub Private Vulnerability Reporting**:
+  <https://github.com/__GH_OWNER__/DemoFirmware-CICD/security/advisories/new>
 
 Please include: affected version(s), component, reproduction steps or proof of
 concept, impact assessment, and any suggested remediation.

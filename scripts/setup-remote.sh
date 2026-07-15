@@ -5,15 +5,20 @@
 # account/org (gh auth login). Run from the repository root.
 #
 # What it does:
-#   1. creates the GitHub repository (public) and pushes main
+#   1. creates the GitHub repository (PRIVATE) and pushes main
 #   2. replaces the __GH_OWNER__ placeholder with the real owner and commits
 #   3. creates and pushes the develop branch
 #   4. creates the label set (type/*, priority/*, security)
-#   5. sets the repository variables (YOCTO_RUNNER_LABEL, YOCTO_IMAGE, SIGNING_METHOD)
-#   6. enables Dependabot alerts + security updates and Private Vulnerability
-#      Reporting; tries to enable secret scanning + push protection
+#   5. sets the repository variables (YOCTO_RUNNER_LABEL, YOCTO_IMAGE,
+#      SIGNING_METHOD, CODEQL_ENABLED, ATTESTATIONS_ENABLED)
+#   6. enables Dependabot alerts + security updates; feature toggles that
+#      depend on visibility/plan (PVR, secret scanning) are attempted and
+#      reported, never fatal
 #   7. creates the four branch rulesets (main, develop, release/*, naming)
-#   8. repository hygiene settings (merge methods, delete branch on merge, ...)
+#      NOTE: on a PRIVATE repo, rulesets require GitHub Pro (personal
+#      account) or Team/Enterprise (organization) - see docs/SETUP-MANUALE.md
+#   8. repository hygiene settings (merge methods, delete branch on merge,
+#      projects/milestones kept enabled, wiki disabled)
 set -euo pipefail
 
 REPO_NAME="DemoFirmware-CICD"
@@ -29,12 +34,17 @@ echo "==> Configuring $FULL"
 if gh repo view "$FULL" >/dev/null 2>&1; then
     echo "==> Repository already exists"
 else
-    echo "==> Creating repository (public: rulesets, PVR, CodeQL and secret"
-    echo "    scanning are available on public repos on every plan)"
-    gh repo create "$FULL" --public \
+    echo "==> Creating PRIVATE repository"
+    echo "    NOTE: rulesets on a private repo require GitHub Pro (personal)"
+    echo "    or Team/Enterprise (org). CodeQL, secret scanning and artifact"
+    echo "    attestations have additional constraints: docs/SETUP-MANUALE.md §4"
+    gh repo create "$FULL" --private \
         --description "Reference repo: CRA-compliant source lifecycle management for an embedded Linux firmware (Yocto/BitBake)" \
         --disable-wiki
 fi
+
+VISIBILITY=$(gh repo view "$FULL" --json visibility --jq .visibility | tr '[:upper:]' '[:lower:]')
+echo "==> Repository visibility: $VISIBILITY"
 
 if ! git remote get-url origin >/dev/null 2>&1; then
     git remote add origin "https://github.com/$FULL.git"
@@ -82,16 +92,39 @@ gh variable set YOCTO_RUNNER_LABEL --repo "$FULL" --body "yocto-builder"
 gh variable set YOCTO_IMAGE        --repo "$FULL" --body "demofirmware-image"
 gh variable set SIGNING_METHOD     --repo "$FULL" --body "cosign"
 
+# Feature toggles that depend on visibility/plan:
+# - CodeQL on private repos needs GitHub Code Security (org Team/Enterprise);
+#   without it the codeql workflow would fail on SARIF upload, so it is gated.
+# - Artifact attestations on private repos need GitHub Enterprise Cloud.
+# Flip these to "true" once the required plan/add-on is active.
+if [ "$VISIBILITY" = "public" ]; then
+    gh variable set CODEQL_ENABLED       --repo "$FULL" --body "true"
+    gh variable set ATTESTATIONS_ENABLED --repo "$FULL" --body "true"
+else
+    gh variable set CODEQL_ENABLED       --repo "$FULL" --body "false"
+    gh variable set ATTESTATIONS_ENABLED --repo "$FULL" --body "false"
+    echo "    CODEQL_ENABLED=false, ATTESTATIONS_ENABLED=false (private repo:"
+    echo "    enable manually when the required plan/add-on is available)"
+fi
+
 # --- 6. security features -----------------------------------------------------
 echo "==> Enabling Dependabot alerts and security updates"
 gh api -X PUT "repos/$FULL/vulnerability-alerts" >/dev/null
 gh api -X PUT "repos/$FULL/automated-security-fixes" >/dev/null
 
-echo "==> Enabling Private Vulnerability Reporting"
-gh api -X PUT "repos/$FULL/private-vulnerability-reporting" >/dev/null \
-    || echo "WARN: could not enable PVR via API - enable it manually (docs/SETUP-MANUALE.md §4)"
+if [ "$VISIBILITY" = "public" ]; then
+    echo "==> Enabling Private Vulnerability Reporting"
+    gh api -X PUT "repos/$FULL/private-vulnerability-reporting" >/dev/null \
+        || echo "WARN: could not enable PVR via API - enable it manually (docs/SETUP-MANUALE.md §4)"
+else
+    echo "==> Skipping Private Vulnerability Reporting: GitHub does not offer"
+    echo "    PVR on private repositories (any plan). CVD channel: PSIRT email"
+    echo "    (SECURITY.md); internal findings go through the security-issues"
+    echo "    workflow."
+fi
 
-echo "==> Enabling secret scanning + push protection"
+echo "==> Enabling secret scanning + push protection (requires GitHub Secret"
+echo "    Protection add-on on private repos - non-fatal if unavailable)"
 gh api -X PATCH "repos/$FULL" --input - >/dev/null <<'JSON' \
     || echo "WARN: secret scanning not enabled via API - check plan/visibility (docs/SETUP-MANUALE.md §4)"
 {
@@ -104,6 +137,16 @@ JSON
 
 # --- 7. rulesets ---------------------------------------------------------------
 # Idempotency: delete existing rulesets with the same names, then recreate.
+ruleset_fail() {
+    cat >&2 <<'MSG'
+ERROR: ruleset creation failed. On a PRIVATE repository, branch rulesets
+require GitHub Pro (personal account) or Team/Enterprise (organization).
+Upgrade the plan and re-run this script: it is idempotent and will finish
+the remaining configuration. Everything configured so far is kept.
+MSG
+    exit 1
+}
+
 echo "==> Creating rulesets"
 existing=$(gh api "repos/$FULL/rulesets" --jq '.[] | [.id, .name] | @tsv' 2>/dev/null || true)
 for name in protect-main protect-develop protect-release branch-naming; do
@@ -113,7 +156,7 @@ for name in protect-main protect-develop protect-release branch-naming; do
     fi
 done
 
-gh api -X POST "repos/$FULL/rulesets" --input - >/dev/null <<'JSON'
+gh api -X POST "repos/$FULL/rulesets" --input - >/dev/null <<'JSON' || ruleset_fail
 {
   "name": "protect-main",
   "target": "branch",
@@ -144,7 +187,7 @@ gh api -X POST "repos/$FULL/rulesets" --input - >/dev/null <<'JSON'
 JSON
 echo "    protect-main"
 
-gh api -X POST "repos/$FULL/rulesets" --input - >/dev/null <<'JSON'
+gh api -X POST "repos/$FULL/rulesets" --input - >/dev/null <<'JSON' || ruleset_fail
 {
   "name": "protect-develop",
   "target": "branch",
@@ -173,7 +216,7 @@ gh api -X POST "repos/$FULL/rulesets" --input - >/dev/null <<'JSON'
 JSON
 echo "    protect-develop"
 
-gh api -X POST "repos/$FULL/rulesets" --input - >/dev/null <<'JSON'
+gh api -X POST "repos/$FULL/rulesets" --input - >/dev/null <<'JSON' || ruleset_fail
 {
   "name": "protect-release",
   "target": "branch",
@@ -206,7 +249,7 @@ echo "    protect-release"
 # Branch naming: block creation of any branch that does not match the
 # documented conventions. Repo admins can bypass (e.g. maintenance),
 # and the branch-name-check workflow still gates their PRs.
-gh api -X POST "repos/$FULL/rulesets" --input - >/dev/null <<'JSON'
+gh api -X POST "repos/$FULL/rulesets" --input - >/dev/null <<'JSON' || ruleset_fail
 {
   "name": "branch-naming",
   "target": "branch",
@@ -233,6 +276,9 @@ JSON
 echo "    branch-naming"
 
 # --- 8. repository settings -----------------------------------------------------
+# Projects and issues stay enabled (project/milestone management happens on
+# GitHub); the wiki stays disabled (docs live in docs/, versioned and
+# reviewed like code).
 echo "==> Repository hygiene settings"
 gh api -X PATCH "repos/$FULL" \
     -F allow_squash_merge=true \
@@ -242,7 +288,8 @@ gh api -X PATCH "repos/$FULL" \
     -F squash_merge_commit_message=PR_BODY \
     -F delete_branch_on_merge=true \
     -F has_wiki=false \
-    -F has_projects=false >/dev/null
+    -F has_issues=true \
+    -F has_projects=true >/dev/null
 
 echo
 echo "==> Done. Verify with:"
