@@ -1,0 +1,168 @@
+# Opens a triage issue labelled "security" for every native GitHub security
+# signal: Dependabot alerts, code scanning (CodeQL) alerts and security
+# advisories / private vulnerability reports. GitHub Actions has no workflow
+# trigger for these events, so this runs on a daily schedule (plus on demand)
+# and deduplicates via a hidden "security-sync" marker in the issue body.
+#
+# Token notes:
+# - Code scanning alerts are read with the workflow GITHUB_TOKEN
+#   (security-events: read).
+# - Dependabot alerts and security advisories are NOT readable with the
+#   workflow GITHUB_TOKEN: they need the fine-grained PAT secret
+#   SECURITY_TRIAGE_TOKEN (Dependabot alerts: read, Security advisories:
+#   read - see docs/SECRETS.md). Without it those sources are skipped with
+#   a warning, the workflow does not fail.
+name: security-issues
+
+on:
+  schedule:
+    - cron: "0 5 * * *" # daily 05:00 UTC
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  triage:
+    name: open-security-issues
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write # open the triage issues
+      security-events: read # read code scanning alerts
+    env:
+      TRIAGE_TOKEN: ${{ secrets.SECURITY_TRIAGE_TOKEN }}
+    steps:
+      - name: Collect security alerts and open issues
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const findings = [];
+            const row = (k, v) => `| ${k} | ${v} |`;
+            const header = ['| Field | Value |', '| --- | --- |'];
+
+            // Paginated GET with the fine-grained PAT (sources the
+            // GITHUB_TOKEN cannot read). Returns null when unavailable.
+            const pat = process.env.TRIAGE_TOKEN;
+            async function patList(path, label) {
+              if (!pat) {
+                core.warning(`SECURITY_TRIAGE_TOKEN not set: skipping ${label} (docs/SECRETS.md).`);
+                return null;
+              }
+              const items = [];
+              for (let page = 1; ; page += 1) {
+                const res = await fetch(
+                  `https://api.github.com/repos/${owner}/${repo}/${path}per_page=100&page=${page}`,
+                  { headers: { authorization: `Bearer ${pat}`, accept: 'application/vnd.github+json' } },
+                );
+                if (!res.ok) {
+                  core.warning(`Skipping ${label}: HTTP ${res.status} (check PAT permissions / plan).`);
+                  return null;
+                }
+                const batch = await res.json();
+                items.push(...batch);
+                if (batch.length < 100) return items;
+              }
+            }
+
+            // --- 1. Dependabot alerts ---------------------------------
+            const depAlerts = await patList('dependabot/alerts?state=open&', 'Dependabot alerts');
+            for (const a of depAlerts || []) {
+              const adv = a.security_advisory;
+              const ids = [adv.ghsa_id, adv.cve_id].filter(Boolean).join(' / ');
+              const patched = a.security_vulnerability.first_patched_version;
+              findings.push({
+                marker: `dependabot-${a.number}`,
+                severity: adv.severity,
+                title: `security: ${ids} in ${a.dependency.package.name} (Dependabot #${a.number})`,
+                body: [
+                  ...header,
+                  row('Source', `Dependabot alert [#${a.number}](${a.html_url})`),
+                  row('Package', `\`${a.dependency.package.name}\` (${a.dependency.package.ecosystem})`),
+                  row('Advisory', ids),
+                  row('Severity', `**${adv.severity}**`),
+                  row('Patched version', patched ? patched.identifier : 'not yet available'),
+                ].join('\n'),
+              });
+            }
+
+            // --- 2. Code scanning (CodeQL) alerts ---------------------
+            try {
+              const alerts = await github.paginate(github.rest.codeScanning.listAlertsForRepo,
+                { owner, repo, state: 'open', per_page: 100 });
+              for (const a of alerts) {
+                const sev = a.rule.security_severity_level;
+                if (!sev) continue; // quality findings are not vulnerabilities
+                const loc = a.most_recent_instance.location;
+                findings.push({
+                  marker: `code-scanning-${a.number}`,
+                  severity: sev,
+                  title: `security: CodeQL ${a.rule.id} (alert #${a.number})`,
+                  body: [
+                    ...header,
+                    row('Source', `Code scanning alert [#${a.number}](${a.html_url})`),
+                    row('Rule', `\`${a.rule.id}\` — ${a.rule.description}`),
+                    row('Severity', `**${sev}**`),
+                    row('Location', loc ? `\`${loc.path}:${loc.start_line}\`` : 'n/a'),
+                  ].join('\n'),
+                });
+              }
+            } catch (e) {
+              core.notice(`Skipping code scanning alerts: ${e.message} (CodeQL not enabled on this repo/plan?).`);
+            }
+
+            // --- 3. Security advisories / private vulnerability reports.
+            // On private repositories GitHub returns 404 (PVR and repository
+            // advisories are public-repo features): silently skipped above.
+            const advisories = await patList('security-advisories?', 'security advisories');
+            for (const adv of advisories || []) {
+              if (!['triage', 'draft'].includes(adv.state)) continue; // already handled
+              findings.push({
+                marker: `advisory-${adv.ghsa_id}`,
+                severity: adv.severity || 'high',
+                title: `security: report ${adv.ghsa_id} — ${adv.summary}`,
+                body: [
+                  ...header,
+                  row('Source', `Security advisory [${adv.ghsa_id}](${adv.html_url}) (state: ${adv.state})`),
+                  row('CVE', adv.cve_id || 'not assigned yet'),
+                  row('Severity', `**${adv.severity || 'unassessed'}**`),
+                ].join('\n'),
+              });
+            }
+
+            // --- Deduplicate against existing issues and create -------
+            core.info(`Collected ${findings.length} security finding(s).`);
+            if (findings.length === 0) return;
+
+            const existing = await github.paginate(github.rest.issues.listForRepo,
+              { owner, repo, state: 'all', labels: 'security', per_page: 100 });
+            const seen = new Set();
+            for (const issue of existing) {
+              for (const m of (issue.body || '').matchAll(/security-sync: ([\w.-]+)/g)) {
+                seen.add(m[1]);
+              }
+            }
+
+            const priorityFor = {
+              critical: 'priority/critical',
+              high: 'priority/high',
+              medium: 'priority/medium',
+              low: 'priority/low',
+            };
+            for (const f of findings) {
+              if (seen.has(f.marker)) continue;
+              const labels = ['security'];
+              const prio = priorityFor[(f.severity || '').toLowerCase()];
+              if (prio) labels.push(prio);
+              await github.rest.issues.create({
+                owner, repo,
+                title: f.title.slice(0, 160),
+                labels,
+                body: f.body +
+                  '\n\nTriage per `docs/VULN-HANDLING.md`: within 2 business days, check for' +
+                  '\nactive exploitation first (CRA Art. 14 reporting deadlines).' +
+                  `\n\n<!-- security-sync: ${f.marker} -->`,
+              });
+              core.notice(`Opened security issue for ${f.marker}`);
+            }

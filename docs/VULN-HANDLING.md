@@ -8,11 +8,18 @@ La policy pubblica verso i ricercatori è in [SECURITY.md](../SECURITY.md).
 
 | Canale | Sorgente | Automazione |
 |---|---|---|
-| GitHub Private Vulnerability Reporting | ricercatori esterni | advisory privato in Security → Advisories |
-| PSIRT aziendale (<psirt@mooves.it>) | clienti, partner, CSIRT | triage manuale, apertura advisory privato |
-| Dependabot alerts | dipendenze (GitHub Actions, submodule) | alert + PR automatiche di aggiornamento |
+| PSIRT aziendale (<psirt@mooves.it>) | ricercatori esterni, clienti, partner, CSIRT | triage manuale, apertura issue `security` |
+| GitHub Private Vulnerability Reporting *(solo quando la repo è pubblica)* | ricercatori esterni | advisory privato in Security → Advisories, issue automatica via `security-issues` |
+| Dependabot alerts | dipendenze (GitHub Actions, submodule) | alert + PR automatiche di aggiornamento, issue automatica via `security-issues` |
 | Workflow `vuln-scan` (settimanale) | scansione Grype dell'ultima SBOM pubblicata | issue automatica con label `security` per severity ≥ HIGH |
-| CodeQL | codice C/C++ della repo | alert in Security → Code scanning |
+| CodeQL | codice C/C++ della repo | alert in Security → Code scanning, issue automatica via `security-issues` |
+
+Il workflow **`security-issues`** (giornaliero + on-demand) converte ogni
+alert nativo GitHub (Dependabot, code scanning, advisory/PVR) in una issue
+con label `security` e `priority/*` derivata dalla severity, deduplicata: la
+coda di triage è quindi unica, la lista delle issue aperte con label
+`security`. Richiede il secret `SECURITY_TRIAGE_TOKEN` (vedi
+[SECRETS.md](SECRETS.md)) per le sorgenti non leggibili dal `GITHUB_TOKEN`.
 
 ## Flusso
 
@@ -59,8 +66,10 @@ flowchart LR
 
 ### 5. Notifica e disclosure
 
-- Pubblicazione del **GitHub Security Advisory** (GHSA) con credit al
-  segnalatore; richiesta CVE tramite GitHub se non già assegnato.
+- Pubblicazione dell'advisory con credit al segnalatore. Nota: i **GitHub
+  Security Advisories** pubblici richiedono una repo pubblica; finché la repo
+  è privata l'advisory va pubblicato sul canale di prodotto (portale clienti,
+  sito) e il CVE va richiesto tramite una CNA (es. MITRE).
 - Comunicazione agli utenti tramite le release note e i canali di prodotto.
 - Disclosure coordinata con il segnalatore (default: entro 90 giorni).
 

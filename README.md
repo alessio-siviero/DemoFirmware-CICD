@@ -109,7 +109,7 @@ gh auth login
 
 | Percorso | Contenuto |
 |---|---|
-| `.github/workflows/` | lint, build, release, issue-branch, vuln-scan, codeql, branch-name-check |
+| `.github/workflows/` | lint, build, release, issue-branch, vuln-scan, security-issues, codeql, branch-name-check |
 | `docs/` | [VERSIONING](docs/VERSIONING.md) · [VULN-HANDLING](docs/VULN-HANDLING.md) · [SECRETS](docs/SECRETS.md) · [SETUP-MANUALE](docs/SETUP-MANUALE.md) · [CRA-MAPPING](docs/CRA-MAPPING.md) |
 | `src/` | Sorgente demo C con Makefile (esercita lint e CodeQL) |
 | `meta-demofirmware/` | Scheletro layer Yocto (layer.conf, recipe applicazione, recipe immagine) |
@@ -117,6 +117,11 @@ gh auth login
 
 ## Sicurezza
 
-Le vulnerabilità **non pubbliche** vanno segnalate esclusivamente tramite
-[GitHub Private Vulnerability Reporting](https://github.com/__GH_OWNER__/DemoFirmware-CICD/security/advisories/new).
-Policy completa: [SECURITY.md](SECURITY.md).
+Le vulnerabilità **non pubbliche** vanno segnalate esclusivamente al PSIRT
+aziendale (<psirt@mooves.it>); su repo pubblica è disponibile anche GitHub
+Private Vulnerability Reporting. Policy completa: [SECURITY.md](SECURITY.md).
+
+Ogni segnalazione nativa GitHub (alert Dependabot, alert CodeQL, advisory/PVR)
+genera automaticamente una issue con label `security` tramite il workflow
+`security-issues` (giornaliero), che alimenta il processo di triage di
+[docs/VULN-HANDLING.md](docs/VULN-HANDLING.md).
