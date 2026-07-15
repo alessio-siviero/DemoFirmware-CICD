@@ -38,7 +38,8 @@
 #      projects/milestones kept enabled, wiki disabled)
 set -euo pipefail
 
-REPO_NAME="DemoFirmware-CICD"
+# Repo name is overridable (e.g. to target a renamed repo): GH_REPO=... .
+REPO_NAME="${GH_REPO:-DemoFirmware-CICD}"
 
 # --- argument: desired visibility -------------------------------------------
 REQUESTED_VISIBILITY="${1:-private}"
@@ -74,9 +75,13 @@ FULL="$OWNER/$REPO_NAME"
 echo "==> Configuring $FULL (requested visibility: $REQUESTED_VISIBILITY)"
 
 # --- 1. repository ----------------------------------------------------------
-if gh repo view "$FULL" >/dev/null 2>&1; then
-    echo "==> Repository already exists"
-else
+# Resolve the CANONICAL name. If "$FULL" was renamed, GitHub keeps a redirect:
+# `gh repo view` follows it and returns a different nameWithOwner. Operating
+# through that redirect is dangerous - git push lands in the renamed repo and
+# raw `gh api` calls fail with HTTP 307 - so we detect it and stop.
+CANONICAL=$(gh repo view "$FULL" --json nameWithOwner --jq .nameWithOwner 2>/dev/null || true)
+
+if [ -z "$CANONICAL" ]; then
     echo "==> Creating repository as $REQUESTED_VISIBILITY"
     if [ "$REQUESTED_VISIBILITY" = "private" ]; then
         echo "    NOTE: rulesets on a private repo require GitHub Pro (personal)"
@@ -86,6 +91,24 @@ else
     gh repo create "$FULL" "--$REQUESTED_VISIBILITY" \
         --description "Reference repo: CRA-compliant source lifecycle management for an embedded Linux firmware (Yocto/BitBake)" \
         --disable-wiki
+elif [ "$CANONICAL" != "$FULL" ]; then
+    cat >&2 <<MSG
+ERROR: '$FULL' is a redirect to '$CANONICAL' (the repository was renamed).
+No real repository exists at '$FULL', so a git push would silently land in
+'$CANONICAL' and 'gh api' calls would fail with HTTP 307.
+
+- To create a NEW repository at '$FULL' (this claims the name and removes the
+  redirect), create it first, then re-run this script:
+      git remote remove origin 2>/dev/null || true
+      gh repo create $FULL --$REQUESTED_VISIBILITY --disable-wiki
+      ./scripts/setup-remote.sh $REQUESTED_VISIBILITY
+
+- To operate on the renamed repository instead, target it explicitly:
+      GH_REPO=${CANONICAL#*/} ./scripts/setup-remote.sh $REQUESTED_VISIBILITY
+MSG
+    exit 1
+else
+    echo "==> Repository already exists at $FULL"
 fi
 
 VISIBILITY=$(gh repo view "$FULL" --json visibility --jq .visibility | tr '[:upper:]' '[:lower:]')
@@ -97,7 +120,10 @@ if [ "$VISIBILITY" != "$REQUESTED_VISIBILITY" ]; then
 fi
 echo "==> Repository visibility: $VISIBILITY"
 
-if ! git remote get-url origin >/dev/null 2>&1; then
+# Point origin at the canonical URL (avoids pushing through a stale redirect).
+if git remote get-url origin >/dev/null 2>&1; then
+    git remote set-url origin "https://github.com/$FULL.git"
+else
     git remote add origin "https://github.com/$FULL.git"
 fi
 
@@ -190,10 +216,14 @@ JSON
 # Idempotency: delete existing rulesets with the same names, then recreate.
 ruleset_fail() {
     cat >&2 <<'MSG'
-ERROR: ruleset creation failed. On a PRIVATE repository, branch rulesets
-require GitHub Pro (personal account) or Team/Enterprise (organization).
-Upgrade the plan and re-run this script: it is idempotent and will finish
-the remaining configuration. Everything configured so far is kept.
+ERROR: ruleset creation failed. Likely causes:
+  - HTTP 307: the repository name is a rename redirect. Create/target the real
+    repository first (this script stops earlier with instructions when it can
+    detect the redirect).
+  - HTTP 403/404 on a PRIVATE repository: branch rulesets require GitHub Pro
+    (personal account) or Team/Enterprise (organization).
+Fix the cause and re-run this script: it is idempotent and will finish the
+remaining configuration. Everything configured so far is kept.
 MSG
     exit 1
 }
