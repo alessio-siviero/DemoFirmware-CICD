@@ -8,14 +8,24 @@ intervento manuale, con la motivazione.
 ## 0. Prerequisito: eseguire lo script di setup remoto
 
 ```bash
-gh auth login          # flusso OAuth interattivo: non automatizzabile
-./scripts/setup-remote.sh
+gh auth login                      # flusso OAuth interattivo: non automatizzabile
+./scripts/setup-remote.sh          # default: repo PRIVATA
+# oppure, per crearla pubblica:
+./scripts/setup-remote.sh public
+# owner diverso dall'utente autenticato (es. organizzazione):
+GH_OWNER=mia-org ./scripts/setup-remote.sh private
 ```
 
-Lo script è idempotente: crea/aggiorna la repo (**privata**), branch
-`develop`, label, repository variables, rulesets e Dependabot alerts/security
-updates. Le feature legate a visibilità/piano (PVR, secret scanning, CodeQL,
-attestations) sono gestite con toggle e messaggi espliciti — vedi §4.
+La visibilità è un **parametro** (`private` default, oppure `public`) così da
+poter scegliere di volta in volta. Vale per la *creazione*: se la repo esiste
+già con una visibilità diversa, lo script **non** la cambia in automatico
+(operazione sensibile e in parte irreversibile) — avvisa e prosegue usando la
+visibilità reale, indicando il comando `gh repo edit` per cambiarla a mano.
+
+Lo script è idempotente: crea/aggiorna la repo, branch `develop`, label,
+repository variables, rulesets e Dependabot alerts/security updates. Le
+feature legate a visibilità/piano (PVR, secret scanning, CodeQL, attestations)
+sono gestite con toggle e messaggi espliciti — vedi §4.
 
 ## 1. Runner self-hosted `yocto-builder`
 

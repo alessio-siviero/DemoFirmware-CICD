@@ -100,9 +100,9 @@ cd DemoFirmware-CICD
 # build locale dell'app demo (per lint/CodeQL)
 make -C src && ./src/demofirmware --version
 
-# configurazione remota completa (rulesets, label, variables, PVR, ...)
+# configurazione remota completa (rulesets, label, variables, security, ...)
 gh auth login
-./scripts/setup-remote.sh
+./scripts/setup-remote.sh          # repo privata (default); "public" per pubblica
 ```
 
 ## Struttura

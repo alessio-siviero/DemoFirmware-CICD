@@ -1,11 +1,28 @@
 #!/usr/bin/env bash
 # One-shot, idempotent remote configuration for DemoFirmware-CICD.
 #
+# Usage:
+#   ./scripts/setup-remote.sh [private|public]
+#
+#   private  (default) create/treat the repository as private. Rulesets need
+#            GitHub Pro (personal) or Team/Enterprise (org); PVR, CodeQL and
+#            secret scanning are unavailable or plan-gated (docs/SETUP-MANUALE.md §4).
+#   public   create/treat the repository as public: rulesets, PVR, CodeQL and
+#            secret scanning are available on every plan.
+#
+#   Override the owner with the GH_OWNER environment variable (default: the
+#   authenticated user), e.g.  GH_OWNER=my-org ./scripts/setup-remote.sh public
+#
+# The requested visibility applies to the "gh repo create" call. For a repo
+# that ALREADY exists with a different visibility, the script does NOT flip it
+# automatically (changing visibility is a sensitive, one-way-ish action); it
+# warns and continues using the repository's actual visibility.
+#
 # Prerequisites: gh CLI authenticated with admin permissions on the target
 # account/org (gh auth login). Run from the repository root.
 #
 # What it does:
-#   1. creates the GitHub repository (PRIVATE) and pushes main
+#   1. creates the GitHub repository (visibility per argument) and pushes main
 #   2. replaces the __GH_OWNER__ placeholder with the real owner and commits
 #   3. creates and pushes the develop branch
 #   4. creates the label set (type/*, priority/*, security)
@@ -23,27 +40,61 @@ set -euo pipefail
 
 REPO_NAME="DemoFirmware-CICD"
 
+# --- argument: desired visibility -------------------------------------------
+REQUESTED_VISIBILITY="${1:-private}"
+case "$REQUESTED_VISIBILITY" in
+    -h | --help)
+        cat <<'USAGE'
+Usage: ./scripts/setup-remote.sh [private|public]
+
+  private  (default) create/treat the repository as private
+  public   create/treat the repository as public
+
+Override the owner with GH_OWNER, e.g.
+  GH_OWNER=my-org ./scripts/setup-remote.sh public
+
+An existing repo is never re-visibilised automatically; see the header
+comment and docs/SETUP-MANUALE.md for details.
+USAGE
+        exit 0
+        ;;
+    private | public) ;;
+    *)
+        echo "ERROR: invalid visibility '$REQUESTED_VISIBILITY' (expected 'private' or 'public')." >&2
+        echo "Usage: $0 [private|public]" >&2
+        exit 1
+        ;;
+esac
+
 command -v gh >/dev/null || { echo "gh CLI not found" >&2; exit 1; }
 gh auth status >/dev/null || { echo "run 'gh auth login' first" >&2; exit 1; }
 
 OWNER="${GH_OWNER:-$(gh api user --jq .login)}"
 FULL="$OWNER/$REPO_NAME"
-echo "==> Configuring $FULL"
+echo "==> Configuring $FULL (requested visibility: $REQUESTED_VISIBILITY)"
 
 # --- 1. repository ----------------------------------------------------------
 if gh repo view "$FULL" >/dev/null 2>&1; then
     echo "==> Repository already exists"
 else
-    echo "==> Creating PRIVATE repository"
-    echo "    NOTE: rulesets on a private repo require GitHub Pro (personal)"
-    echo "    or Team/Enterprise (org). CodeQL, secret scanning and artifact"
-    echo "    attestations have additional constraints: docs/SETUP-MANUALE.md §4"
-    gh repo create "$FULL" --private \
+    echo "==> Creating repository as $REQUESTED_VISIBILITY"
+    if [ "$REQUESTED_VISIBILITY" = "private" ]; then
+        echo "    NOTE: rulesets on a private repo require GitHub Pro (personal)"
+        echo "    or Team/Enterprise (org). CodeQL, secret scanning and artifact"
+        echo "    attestations have additional constraints: docs/SETUP-MANUALE.md §4"
+    fi
+    gh repo create "$FULL" "--$REQUESTED_VISIBILITY" \
         --description "Reference repo: CRA-compliant source lifecycle management for an embedded Linux firmware (Yocto/BitBake)" \
         --disable-wiki
 fi
 
 VISIBILITY=$(gh repo view "$FULL" --json visibility --jq .visibility | tr '[:upper:]' '[:lower:]')
+if [ "$VISIBILITY" != "$REQUESTED_VISIBILITY" ]; then
+    echo "WARN: repository already exists as '$VISIBILITY', not '$REQUESTED_VISIBILITY'." >&2
+    echo "      Visibility is NOT changed automatically. To change it yourself:" >&2
+    echo "        gh repo edit $FULL --visibility $REQUESTED_VISIBILITY --accept-visibility-change-consequences" >&2
+    echo "      Continuing with the actual visibility: $VISIBILITY" >&2
+fi
 echo "==> Repository visibility: $VISIBILITY"
 
 if ! git remote get-url origin >/dev/null 2>&1; then
