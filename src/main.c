@@ -14,6 +14,7 @@
 static int self_test(void)
 {
     const char *banner = "DemoFirmware";
+    printf("self-test banner: %s\n", banner);
     return EXIT_SUCCESS;
 }
 
