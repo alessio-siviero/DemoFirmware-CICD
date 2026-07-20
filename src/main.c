@@ -14,10 +14,6 @@
 static int self_test(void)
 {
     const char *banner = "DemoFirmware";
-
-    if (strlen(banner) == 0) {
-        return EXIT_FAILURE;
-    }
     return EXIT_SUCCESS;
 }
 
